@@ -63,6 +63,19 @@ ThermalCalculator::ThermalCalculator(const Config &config):
 
 	refresh_count = vector<uint32_t> (config_.channels * config_.ranks, 0);
 	cout << "size of refresh_count is " << refresh_count.size() << endl;
+
+	// Initialize the output file
+	epoch_power_file_csv_.open(config_.epoch_power_file_csv);
+    epoch_temperature_file_csv_.open(config_.epoch_temperature_file_csv);
+    final_power_file_csv_.open(config_.final_power_file_csv);
+    final_temperature_file_csv_.open(config_.final_temperature_file_csv);
+
+    // print header to csv files 
+    PrintCSVHeader_trans(epoch_power_file_csv_); 
+    PrintCSVHeader_trans(epoch_temperature_file_csv_);
+    PrintCSVHeader_final(final_power_file_csv_);
+    PrintCSVHeader_final(final_temperature_file_csv_);
+
 	//cout << "done thermal calculator\n";
 }
 
@@ -216,6 +229,9 @@ void ThermalCalculator::PrintTransPT(uint64_t clk)
 		CalcTransT(ir); 
 		maxT = GetMaxT(T_trans, ir); 
 		cout << "MaxT of case " << ir << " is " << maxT - T0 << " [C]\n";
+		// print to file 
+		Print2CSV(epoch_temperature_file_csv_, T_trans, ir, 1);
+		Print2CSV(epoch_power_file_csv_, cur_Pmap, ir, config_.power_epoch_period);
 	}
 }
 
@@ -233,7 +249,16 @@ void ThermalCalculator::PrintFinalPT(uint64_t clk)
 		CalcFinalT(ir, clk);
 		maxT = GetMaxT(T_final, ir);
 		cout << "MaxT of case " << ir << " is " << maxT << " [C]\n";
+		// print to file
+		Print2CSV(final_temperature_file_csv_, T_final, ir, 1);
+		Print2CSV(final_power_file_csv_, accu_Pmap, ir, clk);
 	}
+
+	// close all the csv files 
+	final_temperature_file_csv_.close(); 
+	final_power_file_csv_.close();
+	epoch_temperature_file_csv_.close(); 
+	epoch_power_file_csv_.close();
 }
 
 void ThermalCalculator::CalcTransT(int case_id)
@@ -375,24 +400,6 @@ void ThermalCalculator::calculate_time_step()
     }
 
 
-
-/*
-	for (int l = 0; l < CapSize; l ++)
-	{
-		c = Cap[l]; 
-		for (int i = 0; i < layer_dim; i ++)
-		{
-			if (Midx[l*layer_dim + i][0] == Midx[l*layer_dim + i][1])
-			{
-				g = Midx[l*layer_dim + i][2]; 
-				//cout << "ID[" << l*layer_dim+i << "]: g = " << g << "; c = " << c << "; c/g = " << c/g << endl; 
-				if (c/g < dt) 
-					dt = c/g; 
-			}
-		}
-	}
-*/
-
 	cout << "maximum dt is " << dt << endl;
 
 	// calculate time_iter
@@ -418,4 +425,24 @@ double ThermalCalculator::GetMaxT(vector<vector<double> > T_, int case_id)
 		} 
 	}
 	return maxT;
+}
+
+
+void ThermalCalculator::Print2CSV(ofstream& csvfile, vector<vector<double> > Array, int id, uint64_t scale)
+{
+	for (int i = 0; i < Array.size(); i++)
+	{
+		csvfile << Array[i][id] / (double) scale << ","; 
+	}
+	csvfile << "\n"; 
+}
+
+void ThermalCalculator::PrintCSVHeader_trans(ofstream& csvfile)
+{
+	csvfile << num_case << "," << config_.power_epoch_period * config_.tCK << "," << dimX << "," << dimY << "," << numP << endl;
+}
+
+void ThermalCalculator::PrintCSVHeader_final(ofstream& csvfile)
+{
+	csvfile << dimX << "," << dimY << "," << numP << endl;
 }

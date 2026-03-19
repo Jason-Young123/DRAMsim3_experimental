@@ -27,6 +27,9 @@ class ThermalCalculator {
     // assuming evenly distributed logic layer power
     void UpdateEpoch(const uint64_t clk);
     void SetLogicPower(double logic_power);
+    void SetLogicPowerMap(const std::vector<double>& logic_power_map);
+    bool LoadLogicPowerMapFromFile(const std::string& logic_power_map_file);
+    bool LoadLogicPowerMapSequenceFromFile(const std::string& logic_power_epoch_sequence_file);
     void PrintTransPT(uint64_t clk);
     void PrintFinalPT(uint64_t clk);
     void UpdateLogicPower(double logic_power);
@@ -53,6 +56,7 @@ class ThermalCalculator {
                                      int bank0, int row0, int caseID_,
                                      double add_energy);
     void UpdatePowerMaps(double add_energy, bool trans, uint64_t clk);
+    void AdvanceLogicPowerMapEpoch();
 
     // calculations
     void CalcTransT(int case_id);
@@ -110,6 +114,10 @@ class ThermalCalculator {
 
     std::vector<std::vector<double>> background_energy_;
     double avg_logic_power_;
+    std::vector<double> logic_power_map_;
+    std::vector<std::string> logic_power_epoch_files_;
+    size_t logic_power_epoch_index_;
+    bool logic_power_epoch_sequence_enabled_;
 };
 }  // namespace dramsim3
 

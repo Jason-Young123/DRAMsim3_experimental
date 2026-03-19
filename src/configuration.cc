@@ -250,7 +250,14 @@ void Config::InitSystemParams() {
 #ifdef THERMAL
 void Config::InitThermalParams() {
     const auto& reader = *reader_;
-    const_logic_power = reader.GetReal("thermal", "const_logic_power", 5.0);
+    //const_logic_power = reader.GetReal("thermal", "const_logic_power", 5.0);
+    const_logic_power = reader.GetReal(
+        "thermal", "const_logic_power",
+        reader.GetReal("thermal", "logic_bg_power", 5.0));
+    logic_power_map_file = reader.Get("thermal", "logic_power_map_file", "");
+    logic_power_epoch_sequence_file =
+        reader.Get("thermal", "logic_power_epoch_sequence_file", "");
+
     mat_dim_x = GetInteger("thermal", "mat_dim_x", 512);
     mat_dim_y = GetInteger("thermal", "mat_dim_y", 512);
     // row_tile = GetInteger("thermal", "row_tile", 1));

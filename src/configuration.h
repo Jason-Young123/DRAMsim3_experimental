@@ -166,6 +166,9 @@ class Config {
     int num_row_refresh;       // number of rows to be refreshed for one time
     double amb_temp;         // the ambient temperature in [C]
     double const_logic_power;
+    
+    std::string logic_power_map_file;
+    std::string logic_power_epoch_sequence_file;
 
     double chip_dim_x;
     double chip_dim_y;

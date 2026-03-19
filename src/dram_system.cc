@@ -85,6 +85,32 @@ void BaseDRAMSystem::ResetStats() {
     }
 }
 
+
+#ifdef THERMAL
+void BaseDRAMSystem::SetLogicPower(double logic_power) {
+    thermal_calc_.SetLogicPower(logic_power);
+}
+
+void BaseDRAMSystem::SetLogicPowerMap(
+    const std::vector<double>& logic_power_map) {
+    thermal_calc_.SetLogicPowerMap(logic_power_map);
+}
+
+bool BaseDRAMSystem::LoadLogicPowerMapFromFile(
+    const std::string& logic_power_map_file) {
+    return thermal_calc_.LoadLogicPowerMapFromFile(logic_power_map_file);
+}
+
+bool BaseDRAMSystem::LoadLogicPowerMapSequenceFromFile(
+    const std::string& logic_power_epoch_sequence_file) {
+    return thermal_calc_.LoadLogicPowerMapSequenceFromFile(
+        logic_power_epoch_sequence_file);
+}
+
+#endif  // THERMAL
+
+
+
 void BaseDRAMSystem::RegisterCallbacks(
     std::function<void(uint64_t)> read_callback,
     std::function<void(uint64_t)> write_callback) {

@@ -1,5 +1,10 @@
 #include "thermal.h"
 
+#include <sstream>
+#include <cctype>
+#include <algorithm>
+
+
 extern "C" double *steady_thermal_solver(double ***powerM, double W, double Lc,
                                          int numP, int dimX, int dimZ,
                                          double **Midx, int count,
@@ -22,13 +27,59 @@ namespace dramsim3 {
 
 std::function<Address(const Address &addr)> GetPhyAddress;
 
+
+namespace {
+
+std::string Trim(const std::string& s) {
+    const auto begin = std::find_if_not(s.begin(), s.end(), [](unsigned char c) {
+        return std::isspace(c) != 0;
+    });
+    if (begin == s.end()) {
+        return "";
+    }
+    const auto end = std::find_if_not(s.rbegin(), s.rend(), [](unsigned char c) {
+        return std::isspace(c) != 0;
+    }).base();
+    return std::string(begin, end);
+}
+
+bool IsAbsolutePath(const std::string& path) {
+    return !path.empty() && path[0] == '/';
+}
+
+std::string DirName(const std::string& path) {
+    auto pos = path.find_last_of('/');
+    if (pos == std::string::npos) {
+        return "";
+    }
+    return path.substr(0, pos);
+}
+
+std::string JoinPath(const std::string& base_dir, const std::string& child) {
+    if (child.empty() || IsAbsolutePath(child) || base_dir.empty()) {
+        return child;
+    }
+    if (base_dir.back() == '/') {
+        return base_dir + child;
+    }
+    return base_dir + "/" + child;
+}
+
+}  // namespace
+
+
+
+
 ThermalCalculator::ThermalCalculator(const Config &config)
     : config_(config),
       time_iter0(10),
       sample_id(0),
       background_energy_(config_.channels,
                          std::vector<double>(config_.ranks, 0)),
-      avg_logic_power_(0.0) {
+      avg_logic_power_(0.0), logic_power_map_(), 
+      logic_power_epoch_files_(),
+      logic_power_epoch_index_(0),
+      logic_power_epoch_sequence_enabled_(false) {
     // Initialize dimX, dimY, numP
     // The dimension of the chip is determined such that the floorplan is
     // as square as possilbe. If a square floorplan cannot be reached,
@@ -90,6 +141,28 @@ ThermalCalculator::ThermalCalculator(const Config &config)
         num_case, std::vector<double>(numP * dimX * dimY, 0));
     cur_Pmap = std::vector<std::vector<double>>(
         num_case, std::vector<double>(numP * dimX * dimY, 0));
+
+    if (config_.IsHBM() || config_.IsHMC()) {
+        logic_power_map_ = std::vector<double>(dimX * dimY, 0.0);
+        if (!config_.logic_power_epoch_sequence_file.empty()) {
+            if (!LoadLogicPowerMapSequenceFromFile(
+                    config_.logic_power_epoch_sequence_file)) {
+                std::cerr << "Failed to load logic power epoch sequence from "
+                          << config_.logic_power_epoch_sequence_file
+                          << std::endl;
+                AbruptExit(__FILE__, __LINE__);
+            }
+        } else if (!config_.logic_power_map_file.empty()) {
+            if (!LoadLogicPowerMapFromFile(config_.logic_power_map_file)) {
+                std::cerr << "Failed to load logic power map from "
+                         << config_.logic_power_map_file << std::endl;
+                AbruptExit(__FILE__, __LINE__);
+            }
+        } else {
+            SetLogicPower(config_.const_logic_power);
+        }
+    }
+
     T_size = (numP * 3 + 1) * (dimX + num_dummy) * (dimY + num_dummy);
     T_trans = new double *[num_case];
     T_final = new double *[num_case];
@@ -437,10 +510,14 @@ void ThermalCalculator::UpdatePowerMaps(double add_energy, bool trans,
         for (int i = 0; i < dimX * dimY * (numP - 1); i++) {
             p_map[j][i] += add_energy;
         }
-        // update logic power map
-        // UpdateLogicPower();
-        for (int i = dimX * dimY * (numP - 1); i < dimX * dimY * numP; i++) {
-            p_map[j][i] += avg_logic_power_ / dimX / dimY * period;
+        // update logic-layer power map. The last physical layer is the logic
+        // layer for HBM/HMC. Each entry in logic_power_map_ is the per-cell
+        // logic power in [W].
+        if ((config_.IsHBM() || config_.IsHMC()) && !logic_power_map_.empty()) {
+            int logic_offset = dimX * dimY * (numP - 1);
+            for (int i = 0; i < dimX * dimY; i++) {
+                p_map[j][logic_offset + i] += logic_power_map_[i] * period;
+            }
         }
     }
 }
@@ -547,9 +624,191 @@ void ThermalCalculator::UpdateEpoch(uint64_t clk) {
     return;
 }
 
-void ThermalCalculator::SetLogicPower(double logic_power) {
-    avg_logic_power_ = logic_power;
+ void ThermalCalculator::SetLogicPower(double logic_power) {
+     avg_logic_power_ = logic_power;
+    if (!(config_.IsHBM() || config_.IsHMC())) {
+        return;
+    }
+    if (logic_power_map_.size() != static_cast<size_t>(dimX * dimY)) {
+        logic_power_map_.assign(dimX * dimY, 0.0);
+    }
+    double per_cell_logic_power = logic_power / static_cast<double>(dimX * dimY);
+    std::fill(logic_power_map_.begin(), logic_power_map_.end(),
+              per_cell_logic_power);
 }
+
+void ThermalCalculator::SetLogicPowerMap(
+    const std::vector<double>& logic_power_map) {
+    if (!(config_.IsHBM() || config_.IsHMC())) {
+        std::cerr << "Logic power maps are only valid for HBM/HMC configs."
+                  << std::endl;
+        AbruptExit(__FILE__, __LINE__);
+    }
+    if (logic_power_map.size() != static_cast<size_t>(dimX * dimY)) {
+        std::cerr << "Logic power map size mismatch. Expected "
+                  << dimX * dimY << " entries, got "
+                  << logic_power_map.size() << std::endl;
+        AbruptExit(__FILE__, __LINE__);
+    }
+    logic_power_map_ = logic_power_map;
+    avg_logic_power_ = 0.0;
+    for (const auto& power : logic_power_map_) {
+        avg_logic_power_ += power;
+    }
+}
+
+void ThermalCalculator::UpdateLogicPower(double logic_power) {
+    SetLogicPower(logic_power);
+}
+
+bool ThermalCalculator::LoadLogicPowerMapFromFile(
+    const std::string& logic_power_map_file) {
+    std::ifstream ifs(logic_power_map_file);
+    if (!ifs.is_open()) {
+        std::cerr << "Cannot open logic power map file: "
+                  << logic_power_map_file << std::endl;
+        return false;
+    }
+
+    std::vector<double> values;
+    std::string line;
+    while (std::getline(ifs, line)) {
+        auto comment_pos = line.find('#');
+        if (comment_pos != std::string::npos) {
+            line = line.substr(0, comment_pos);
+        }
+        for (char& ch : line) {
+            if (ch == ',' || ch == ';' || ch == '	') {
+                ch = ' ';
+            }
+        }
+        std::stringstream ss(line);
+        double value = 0.0;
+        while (ss >> value) {
+            values.push_back(value);
+        }
+    }
+
+    /*if (values.size() != static_cast<size_t>(dimX * dimY)) {
+        std::cout << "dimX = " << dimX << ", dimY = " << dimY << std::endl;
+        std::cout << "logic power block: 16 x 16" << std::endl;
+        if (values.size() == 256) { // 确认输入是 16x16
+            std::vector<double> extended_values;
+            extended_values.reserve(dimX * dimY);
+            for (int y = 0; y < dimY; ++y) {
+                for (int x = 0; x < dimX; ++x) {
+                    // 将当前的 (x, y) 映射回 16x16 矩阵的索引
+                    int orig_x = (x * 16) / dimX;
+                    int orig_y = (y * 16) / dimY;
+                    extended_values.push_back(values[orig_y * 16 + orig_x]);
+                }
+            }
+            values = std::move(extended_values);
+        } else {
+            std::cerr << "Logic power map size error: Expected 256 (16x16) or " 
+                      << dimX * dimY << ", but got " << values.size() << std::endl;
+            return false;
+        }
+    }*/
+
+    if (values.size() != static_cast<size_t>(dimX * dimY)) {
+        std::cout << "dimX = " << dimX << ", dimY = " << dimY << std::endl;
+        std::cout << "logic power block: 16 x 16" << std::endl;
+        if (values.size() == 256) { // 确认输入是 16x16
+            std::vector<double> extended_values;
+            extended_values.reserve(dimX * dimY);
+            
+            // 计算每个原始 16x16 单元格覆盖了多少个像素点
+            double scale_factor = (static_cast<double>(dimX) / 16.0) * (static_cast<double>(dimY) / 16.0);
+            
+            for (int y = 0; y < dimY; ++y) {
+                for (int x = 0; x < dimX; ++x) {
+                    // 映射回原始 16x16 矩阵的索引
+                    int orig_x = (x * 16) / dimX;
+                    int orig_y = (y * 16) / dimY;
+                    
+                    // 获取原始值并进行均摊处理
+                    double distributed_power = values[orig_y * 16 + orig_x] / scale_factor;
+                    extended_values.push_back(distributed_power);
+                }
+            }
+            values = std::move(extended_values);
+        } else {
+            std::cerr << "Logic power map size error: Expected 256 or " 
+                      << dimX * dimY << ", but got " << values.size() << std::endl;
+            return false;
+        }
+    }
+
+    SetLogicPowerMap(values);
+    return true;
+}
+
+
+
+
+bool ThermalCalculator::LoadLogicPowerMapSequenceFromFile(
+    const std::string& logic_power_epoch_sequence_file) {
+    std::ifstream ifs(logic_power_epoch_sequence_file);
+    if (!ifs.is_open()) {
+        std::cerr << "Cannot open logic power epoch sequence file: "
+                  << logic_power_epoch_sequence_file << std::endl;
+        return false;
+    }
+
+    std::vector<std::string> epoch_files;
+    const std::string base_dir = DirName(logic_power_epoch_sequence_file);
+    std::string line;
+    while (std::getline(ifs, line)) {
+        auto comment_pos = line.find('#');
+        if (comment_pos != std::string::npos) {
+            line = line.substr(0, comment_pos);
+        }
+        line = Trim(line);
+        if (line.empty()) {
+            continue;
+        }
+        epoch_files.push_back(JoinPath(base_dir, line));
+    }
+
+    if (epoch_files.empty()) {
+        std::cerr << "Logic power epoch sequence file is empty: "
+                  << logic_power_epoch_sequence_file << std::endl;
+        return false;
+    }
+
+    logic_power_epoch_files_ = epoch_files;
+    logic_power_epoch_index_ = 0;
+    logic_power_epoch_sequence_enabled_ = true;
+
+    if (!LoadLogicPowerMapFromFile(logic_power_epoch_files_[0])) {
+        std::cerr << "Failed to load epoch-0 logic power map from "
+                  << logic_power_epoch_files_[0] << std::endl;
+        return false;
+    }
+
+    return true;
+}
+
+void ThermalCalculator::AdvanceLogicPowerMapEpoch() {
+    if (!logic_power_epoch_sequence_enabled_) {
+        return;
+    }
+    if (logic_power_epoch_index_ + 1 >= logic_power_epoch_files_.size()) {
+        return;
+    }
+    logic_power_epoch_index_ += 1;
+    if (!LoadLogicPowerMapFromFile(
+            logic_power_epoch_files_[logic_power_epoch_index_])) {
+        std::cerr << "Failed to load logic power map for epoch "
+                  << logic_power_epoch_index_ << " from "
+                  << logic_power_epoch_files_[logic_power_epoch_index_]
+                  << std::endl;
+        AbruptExit(__FILE__, __LINE__);
+    }
+}
+
+
 
 void ThermalCalculator::PrintTransPT(uint64_t clk) {
     UpdateEpoch(clk);
@@ -579,6 +838,7 @@ void ThermalCalculator::PrintTransPT(uint64_t clk) {
         std::fill_n(cur_Pmap[i].begin(), numP * dimX * dimY, 0.0);
     }
     sample_id += 1;
+    AdvanceLogicPowerMapEpoch();
 }
 
 void ThermalCalculator::PrintFinalPT(uint64_t clk) {

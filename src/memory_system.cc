@@ -31,6 +31,32 @@ int MemorySystem::GetBurstLength() const { return config_->BL; }
 
 int MemorySystem::GetQueueSize() const { return config_->trans_queue_size; }
 
+
+#ifdef THERMAL
+void MemorySystem::SetLogicPower(double logic_power) {
+    dram_system_->SetLogicPower(logic_power);
+}
+
+void MemorySystem::SetLogicPowerMap(
+    const std::vector<double>& logic_power_map) {
+    dram_system_->SetLogicPowerMap(logic_power_map);
+}
+
+bool MemorySystem::LoadLogicPowerMapFromFile(
+    const std::string& logic_power_map_file) {
+    return dram_system_->LoadLogicPowerMapFromFile(logic_power_map_file);
+}
+
+bool MemorySystem::LoadLogicPowerMapSequenceFromFile(
+    const std::string& logic_power_epoch_sequence_file) {
+    return dram_system_->LoadLogicPowerMapSequenceFromFile(
+        logic_power_epoch_sequence_file);
+}
+
+#endif  // THERMAL
+
+
+
 void MemorySystem::RegisterCallbacks(
     std::function<void(uint64_t)> read_callback,
     std::function<void(uint64_t)> write_callback) {

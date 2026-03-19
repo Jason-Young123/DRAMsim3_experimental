@@ -3,6 +3,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "configuration.h"
 #include "dram_system.h"
@@ -26,6 +27,13 @@ class MemorySystem {
     int GetQueueSize() const;
     void PrintStats() const;
     void ResetStats();
+
+#ifdef THERMAL
+    void SetLogicPower(double logic_power);
+    void SetLogicPowerMap(const std::vector<double>& logic_power_map);
+    bool LoadLogicPowerMapFromFile(const std::string& logic_power_map_file);
+    bool LoadLogicPowerMapSequenceFromFile(const std::string& logic_power_epoch_sequence_file);
+#endif  // THERMAL
 
     bool WillAcceptTransaction(uint64_t hex_addr, bool is_write) const;
     bool AddTransaction(uint64_t hex_addr, bool is_write);

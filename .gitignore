@@ -46,3 +46,8 @@ release
 
 # IDEs / Editors
 .vscode/
+
+
+# 忽略仿真生成的超大 CSV 和 HTML
+outdir/*.csv
+plot/*.html

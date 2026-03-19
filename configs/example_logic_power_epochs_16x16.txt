@@ -1,3 +1,1 @@
-example_logic_power_map_epoch0_16x16.csv
-example_logic_power_map_epoch1_16x16.csv
 example_logic_power_map_epoch2_16x16.csv

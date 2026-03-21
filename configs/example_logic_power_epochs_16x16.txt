@@ -1,1 +1,8 @@
-example_logic_power_map_epoch2_16x16.csv
+logic_power_test_epoch0.csv
+logic_power_test_epoch1.csv
+logic_power_test_epoch2.csv
+logic_power_test_epoch3.csv
+logic_power_test_epoch4.csv
+logic_power_test_epoch5.csv
+logic_power_test_epoch6.csv
+logic_power_test_epoch7.csv

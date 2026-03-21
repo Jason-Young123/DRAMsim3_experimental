@@ -642,8 +642,8 @@ double *transient_thermal_solver(double ***powerM, double W, double Lc,
     for (int l = 0; l < numP; l++)
         for (int j = 0; j < dimZ; j++)
             for (int i = 0; i < dimX; i++) {
-                P[dimX * dimZ * (layerP[l] + 1) + i * dimZ + j] =
-                    powerM[i][j][l];
+                //P[dimX * dimZ * (layerP[l] + 1) + i * dimZ + j] = powerM[i][j][l];
+                P[dimX * dimZ * (layerP[l] + 1) + j * dimX + i] = powerM[i][j][l];
                 // printf("%.6f\n", powerM[i][j][l]);
             }
 
